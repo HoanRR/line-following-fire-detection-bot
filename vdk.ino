@@ -12,11 +12,10 @@
 //
 //  Serial 115200, go lenh + Enter:
 //   g = chay | x = dung | ne = xem thong so | ten=so (vd turn=500) = doi | save = luu | reset = mac dinh
-//   a / al = thu ne vat PHAI / TRAI | q = bat/tat in trang thai | u = sieu am | l = mat line
+//   q = bat/tat in trang thai | u = sieu am | l = mat line
 //   e = xoa dem encoder
 //   test = kiem tra phan cung (2 dong co + encoder, sieu am, line, bluetooth)
 //   test l / test r / test u / test line / test bt = chi test 1 muc
-//  Ne vat: av e90 e90l ep10 as ap ax (xem lenh ne)
 //  Bat nguon: xe dung yen cho lenh. Gui g qua Bluetooth (hoac USB) de chay, x de dung.
 //  Bluetooth: TXD module -> D6, RXD module <- D5, 9600 baud. Lenh giong Serial.
 // =====================================================================
@@ -106,23 +105,6 @@ const int DEF_SPIN_R = 100;     // he so banh PHAI khi XOAY TAI CHO (%)
 const int DEF_LEFT_TURN = 100;    // he so banh TRAI khi re / xoay (%). Re PHAI yeu -> tang
 const int DEF_RIGHT_TURN = 100;   // he so banh PHAI khi re / xoay (%). Re TRAI gat qua -> giam
 const int DEF_LEFT_SCALE = 75;  // he so banh TRAI (%). Xe lech PHAI -> giam, lech TRAI -> tang
-// NE VAT CAN bang encoder (vat 10x10cm nam tren doan thang)
-const int DEF_AV = 0;           // 1 = ne vat, 0 = dung cho vat duoc lay ra
-const int DEF_E90 = 16;         // so xung encoder (trung binh 2 banh) de XOAY TAI CHO 90 do sang PHAI
-const int DEF_E90L = 14;       // so xung encoder de XOAY TAI CHO 90 do sang TRAI
-const int DEF_EP10 = 10;        // so xung encoder khi xe di thang 10cm
-const int DEF_AV_SIDE = 25;     // cm: di ngang ra khoi line
-const int DEF_AV_PASS = 40;     // cm: di doc SAU KHI toi ngang vat (vat 10cm + than xe ~20 + du)
-const int DEF_AV_AXLE = 8;      // cm: tu hang mat line toi truc banh (cat line xong di them chung nay roi xoay)
-
-// ---------------- Ne vat (co dinh) ----------------
-const int AV_DRIVE_PWM = 120;            // luc di thang khi ne (doc lap voi base bam line; bam line cham, ne can du luc de 2 banh deu quay)
-const unsigned long AV_BRAKE_MS = 120;  // phanh cuoi moi doan (dai hon BRAKE_MS) -> xe dung han, it troi
-const int AV_SPIN_PWM = 170;             // luc xoay tai cho khi ne
-const unsigned long AV_SETTLE_MS = 200;  // nghi giua 2 doan (phanh + dung han) truoc khi do encoder doan moi
-const int AV_KS = 15;                    // giu thang bang encoder: chenh 1 xung -> chenh 15 PWM
-const int AV_KS_MAX = 40;
-
 // ---------------- Tu can 2 banh bang encoder (khi bam line di thang) ----------------
 // Line nam giua (chi mat A3 thay) -> 2 banh le ra quay bang nhau. Cu 500ms so xung 2 banh:
 //   trai nhieu hon -> tang bal (bot trai, them phai); phai nhieu hon -> giam bal.
@@ -142,7 +124,7 @@ const unsigned long BAL_SAVE_MS = 3000;  // bal dung yen chung nay -> tu luu EEP
 // =====================================================================
 void tuneSave();
 void stopNow();
-enum State { ST_STOP, ST_FOLLOW, ST_TURN, ST_SEARCH, ST_OBSTACLE, ST_AVOID };
+enum State { ST_STOP, ST_FOLLOW, ST_TURN, ST_SEARCH, ST_OBSTACLE };
 enum Move { MV_STRAIGHT, MV_LEFT, MV_RIGHT };
 struct LineBuf { char buf[24]; byte len; unsigned long lastAt; bool fromBt; };   // gom ky tu thanh lenh (USB / Bluetooth)
 // Thong so chinh duoc qua Serial (luu EEPROM bang lenh "save")
@@ -154,9 +136,7 @@ struct Tune {
   int16_t spinL, spinR;                              // he so 2 banh khi XOAY TAI CHO (2 banh nguoc chieu)
   int16_t dist;                                      // cm: vat can gan hon -> dung lai
   int16_t pid, kp, kd;                               // PID mem: pid=1 bat, kp, kd
-  int16_t av, e90, ep10, avSide, avPass, avAxle;     // ne vat bang encoder
-  int16_t avMagic;                                   // = AV_MAGIC khi cac so ne vat da tung duoc luu
-  int16_t e90L;                                      // xung xoay 90 do sang TRAI (e90 = sang PHAI)
+  int16_t unused[8];                                 // khong dung; giu cho de EEPROM da luu van doc dung
   int16_t bal, ab, balMagic;                         // tu can 2 banh bang encoder: bal = % bot banh TRAI / them banh PHAI
   int16_t btBaud;                                    // chi so toc do Bluetooth trong BT_BAUDS (0 = 9600)
   int16_t spd;                                       // xung encoder / 100ms moi banh khi di o toc do base (0 = tat dieu toc)
@@ -390,8 +370,7 @@ void writeMotor(byte inA, byte inB, byte en, int v, int kick) {
   if (pwm > 0) {
     if (kick > 0) pwm = max(pwm, (long)kick);
     // Khi RE / XOAY dung he so rieng (banh ngoai can luc khac luc di thang)
-    bool spinning = state == ST_TURN || state == ST_SEARCH
-                    || (state == ST_AVOID && (long)tgtL * tgtR < 0);                // xoay tai cho
+    bool spinning = state == ST_TURN || state == ST_SEARCH;                // xoay tai cho
     bool arcing = state == ST_FOLLOW && moveFlag != MV_STRAIGHT && !T.pid;                   // re cung khi bam line
     bool left = inA == IN1;
     int scale = spinning ? (left ? T.spinL : T.spinR) : arcing ? (left ? T.leftTurn : T.rightTurn) : (left ? T.leftScale : T.rightScale);
@@ -556,7 +535,7 @@ void detectPolarity() {
 // =====================================================================
 //  Bam line ma sieu am thay vat trong T.dist cm (2 lan do lien tiep) -> DUNG LAI,
 //  servo quay tu tu TRAI -> PHAI -> ve GIUA (90 do), do lai phia truoc:
-//    con vat -> av=1: ne vong qua vat (muc 7b), av=0: quay servo tiep | het vat -> tha servo va bam line tiep.
+//    con vat -> quay servo tiep, cho vat duoc lay ra | het vat -> tha servo va bam line tiep.
 //  Thu vien Servo chiem Timer1 -> chan D10 (ENA) mat PWM. Vi vay chi gan servo khi XE DUNG,
 //  tha servo xong thi TAT ngat Servo va tra Timer1 ve mac dinh -> ENA chay PWM lai binh thuong.
 static Servo servo;
@@ -615,7 +594,6 @@ static int pingDistanceCm(unsigned long timeoutUs) {
 
 void setState(State s);
 void startFollow();
-void startAvoid(int side, int frontCm);
 static int obsDistL = 0, obsDistR = 0;   // khoang trong ben TRAI / PHAI do luc quet servo
 
 static void startObstacle() {
@@ -641,11 +619,8 @@ static void obstacleStep(unsigned long now) {
         Serial.print(F("   con vat can ")); Serial.print(distCm);
         Serial.print(F("cm | trai=")); Serial.print(obsDistL);
         Serial.print(F(" phai=")); Serial.println(obsDistR);
-        if (T.av) startAvoid(obsDistL > obsDistR ? -1 : 1, distCm);   // ben nao trong hon thi ne ben do (bang nhau -> PHAI)
-        else {                                                  // khong ne: quay servo tiep, cho vat duoc lay ra
-          Serial.println(F("   av=0 (tat ne) -> cho vat duoc lay ra. Go av=1 de bat ne"));
-          obsStep = 0;
-        }
+        Serial.println(F("   -> cho vat duoc lay ra"));
+        obsStep = 0;
       } else {
         Serial.println(F(">> HET VAT CAN -> BAM LINE TIEP"));
         startFollow();
@@ -812,161 +787,6 @@ void searchStep(bool seen, unsigned long now) {
   rotate(sweepDir, ROT_PWM);
 }
 
-// =====================================================================
-//  7b. NE VAT CAN BANG ENCODER (vat ~10x10cm tren doan thang)
-// =====================================================================
-//  side = 1: ne ben PHAI, -1: ne ben TRAI. Xe di hinh chu U quanh vat:
-//  DUONG DI HINH CHU NHAT (goc 90 do):
-//   0. xoay 90 do ra phia side         (T.e90 xung neu xoay PHAI, T.e90L neu xoay TRAI)
-//   1. di thang T.avSide cm            (ra khoi line)
-//   2. xoay 90 do nguoc lai            (song song line)
-//   3. di thang avFront + T.avPass cm  (qua vat: khoang cach toi vat + phan sau khi toi ngang vat)
-//   4. xoay 90 do nguoc lai            (huong ve line)
-//   5. di thang toi khi mat line thay line (toi da T.avSide + 20 cm)
-//   6. di them T.avAxle cm             (truc banh nam tren line)
-//   -> xoay ve phia side (startTurn) cho toi khi line vao giua -> bam line tiep
-//  Moi doan: phanh, nghi AV_SETTLE_MS, ghi lai so encoder, roi chay toi khi du so xung.
-//  Di thang: so sanh xung 2 banh, banh nao nhanh hon thi bot luc -> xe di thang.
-//  Di thang ma sieu am thay vat khac phia truoc -> dung cho, het vat thi di tiep doan dang do.
-
-static int avSide = 1;
-static int avFront = 0;                  // cm: khoang cach toi vat luc bat dau ne
-static byte avStep = 0;
-static long avDl = 0, avDr = 0;          // xung 2 banh da chay trong doan hien tai
-static unsigned long avMoveAt = 0;       // luc bat dau chay doan hien tai
-static bool avMoving = false;
-static unsigned long avAt = 0, avL0 = 0, avR0 = 0;
-static const byte AV_STEPS = 7;
-static bool avBlocked = false;           // dang dung cho vi co vat phia truoc trong luc ne
-static byte avHits = 0;                  // so lan do lien tiep nguoc voi avBlocked
-
-static unsigned long cmToPulses(int cm) { return ((unsigned long)cm * T.ep10 + 5) / 10; }
-
-void startAvoid(int side, int frontCm) {
-  avFront = constrain(frontCm, 0, 100);
-  servoRelease();                       // tra Timer1 cho ENA truoc khi chay dong co
-  avSide = side;
-  avStep = 0;
-  avMoving = false;
-  avBlocked = false;
-  avHits = 0;
-  avAt = millis();
-  brakeFor(BRAKE_MS);
-  setState(ST_AVOID);
-  Serial.print(F(">> NE VAT BEN ")); Serial.print(side > 0 ? F("PHAI") : F("TRAI"));
-  Serial.print(F(" | vat cach ")); Serial.print(avFront);
-  Serial.print(F("cm -> di doc ")); Serial.print(avFront + T.avPass); Serial.println(F("cm"));
-}
-
-static void avoidNext(unsigned long now) {
-  avStep++;
-  avMoving = false;
-  avHits = 0;
-  avAt = now;
-  brakeFor(AV_BRAKE_MS);
-  telemetryPending = true;               // gui ngay buoc moi + so xung cua doan vua xong qua Bluetooth
-  if (logOn) {
-    Serial.print(F("   ne: xong buoc ")); Serial.print(avStep);
-    Serial.print(F(" | xung trai=")); Serial.print(avDl); Serial.print(F(" phai=")); Serial.println(avDr);
-  }
-  if (avStep >= AV_STEPS) {
-    Serial.println(F(">> NE XONG -> XOAY VE LINE"));
-    setMove(avSide > 0 ? MV_RIGHT : MV_LEFT);
-    startTurn(avSide);                  // xoay ve huong cu toi khi line vao giua
-  }
-}
-
-// Chi goi o doan di thang: servo da tha o giua nen cam bien dang nhin thang truoc mat.
-// 2 lan do lien tiep thay vat trong T.dist cm -> dung cho; 2 lan lien tiep thay trong -> di tiep.
-static bool avoidBlocked(unsigned long now) {
-  if (now - lastPingAt < US_PERIOD_MS) return avBlocked;
-  distCm = pingDistanceCm((T.dist + 1) * 58UL + 4000UL);
-  if ((distCm <= T.dist) == avBlocked) avHits = 0;
-  else if (++avHits >= 2) {
-    avHits = 0;
-    avBlocked = !avBlocked;
-    telemetryPending = true;
-    Serial.println(avBlocked ? F(">> NE: CO VAT PHIA TRUOC -> DUNG CHO") : F(">> NE: HET VAT -> DI TIEP"));
-  }
-  return avBlocked;
-}
-
-void avoidStep(bool seen, unsigned long now) {
-  if (!avMoving) {                       // dang nghi giua 2 doan
-    setTarget(0, 0);
-    // Cho xe DUNG HAN theo encoder (khong doi xung trong 80ms) roi moi do doan moi. Toi da 600ms phong encoder hong.
-    static unsigned long sLast = 0, sSame = 0;
-    unsigned long sl, sr;
-    encRead(sl, sr);
-    if (sl + sr != sLast || sSame < avAt) { sLast = sl + sr; sSame = now; }
-    if (now - avAt < AV_BRAKE_MS + 20) return;
-    if (now - sSame < 80 && now - avAt < 600) return;
-    encRead(avL0, avR0);
-    avMoving = true;
-    avMoveAt = now;
-  }
-  unsigned long l, r;
-  encRead(l, r);
-  long dl = l - avL0, dr = r - avR0;
-  unsigned long done = (dl + dr) / 2;
-  avDl = dl; avDr = dr;
-
-  static unsigned long lastSum = 0, movedAt = 0;   // encoder dung yen qua lau -> bao loi, dung xe
-  bool straight = avStep == 1 || avStep == 3 || avStep == 5 || avStep == 6;
-  if (straight && avoidBlocked(now)) {   // phanh cho; so xung da di van giu nguyen, dung cho khong tinh la ket banh
-    setTarget(0, 0);
-    brakeFor(AV_BRAKE_MS);
-    lastSum = l + r;
-    movedAt = now;
-    return;
-  }
-  if (l + r != lastSum || now - avMoveAt <= 20) { lastSum = l + r; movedAt = now; }
-  else if (now - movedAt > 1500) {
-    Serial.print(F("!! NE: ENCODER KHONG DOI 1.5s o buoc ")); Serial.print(avStep);
-    Serial.print(F(" (ENC_L=")); Serial.print(l); Serial.print(F(" ENC_R=")); Serial.print(r);
-    Serial.println(F(") -> DUNG. Banh ket / luc yeu / day encoder?"));
-    stopVehicle();
-    return;
-  }
-
-  int spinDir = 0;                       // 0 = di thang
-  unsigned long need = 0;
-  switch (avStep) {
-    case 0: spinDir = avSide;  break;
-    case 1:                    need = cmToPulses(T.avSide); break;
-
-    case 2: spinDir = -avSide; break;
-    case 3:                    need = cmToPulses(avFront + T.avPass); break;   // toi ngang vat + di them qua vat
-    case 4: spinDir = -avSide; break;
-    case 5:
-      if (seen) { avoidNext(now); return; }                  // cat qua line
-      need = cmToPulses(T.avSide + 20);
-      if (done >= need) {
-        Serial.println(F("!! NE: KHONG THAY LINE -> TIM LINE"));
-        startSearch(avSide);
-        return;
-      }
-      break;
-    case 6:                    need = cmToPulses(T.avAxle); break;
-  }
-
-  if (spinDir) {
-    need = spinDir > 0 ? T.e90 : T.e90L;   // xoay 90 do PHAI / TRAI dung so xung rieng
-    // Goc xoay ~ trung binh xung 2 banh. Cuong chinh 2 banh bang encoder: banh nao di nhieu xung hon thi bot luc,
-    // banh kia them luc -> xe xoay TAI CHO, khong lech tam, khong banh nao troi them sau khi dung.
-    if (done >= need) { avoidNext(now); return; }
-    int c = constrain((int)(dl - dr) * AV_KS, -AV_KS_MAX, AV_KS_MAX);
-    setTarget(spinDir * (AV_SPIN_PWM - c), -spinDir * (AV_SPIN_PWM + c));
-    curL = tgtL; curR = tgtR;             // dat thang PWM dich (khong qua duong doc tang toc) -> moi lan xoay khoi dong giong nhau
-    return;
-  } else {
-    int c = constrain((int)(dl - dr) * AV_KS, -AV_KS_MAX, AV_KS_MAX);  // banh trai nhanh hon -> bot trai, them phai
-    setTarget(AV_DRIVE_PWM - c, AV_DRIVE_PWM + c);
-    curL = tgtL; curR = tgtR;             // nhu tren: khoi dong dut khoat, khong doc tang toc
-  }
-  if (avStep != 5 && done >= need) avoidNext(now);
-}
-
 // Moi LOOP_MS: doc mat line, tinh sai so, chay buoc cua trang thai hien tai, cap nhat dong co
 void controlStep() {
   unsigned long now = millis();
@@ -985,7 +805,6 @@ void controlStep() {
     case ST_TURN:   turnStep(seen, err, now); break;
     case ST_SEARCH: searchStep(seen, now); break;
     case ST_OBSTACLE: obstacleStep(now); break;
-    case ST_AVOID: avoidStep(seen, now); break;
   }
   updateMotors();
 }
@@ -993,7 +812,6 @@ void controlStep() {
 // =====================================================================
 static const uint16_t TUNE_MAGIC = 0xB114;  // doi so nay khi doi cau truc Tune
 static const int EEPROM_ADDR = 64;
-static const int16_t AV_MAGIC = 0x5A62;     // danh dau EEPROM da co cac so ne vat
 static const int16_t BAL_MAGIC = 0x4231;    // danh dau EEPROM da co so can banh
 
 // ---------------- Bang thong so ----------------
@@ -1017,13 +835,6 @@ PSTR_DEF(K_rq, "rq")         PSTR_DEF(D_rq, "he so banh PHAI % khi XOAY TAI CHO"
 PSTR_DEF(K_lt, "lt")         PSTR_DEF(D_lt, "he so banh TRAI % khi RE/XOAY: re PHAI yeu -> tang")
 PSTR_DEF(K_rt, "rt")         PSTR_DEF(D_rt, "he so banh PHAI % khi RE/XOAY: re TRAI gat qua -> giam")
 PSTR_DEF(K_ls, "ls")         PSTR_DEF(D_ls, "he so banh TRAI %: lech PHAI -> giam, lech TRAI -> tang")
-PSTR_DEF(K_av, "av")         PSTR_DEF(D_av, "1 = ne vat can, 0 = dung cho vat lay ra")
-PSTR_DEF(K_e90, "e90")       PSTR_DEF(D_e90, "xung xoay 90 do sang PHAI: thieu -> tang, du -> giam")
-PSTR_DEF(K_e90l, "e90l")     PSTR_DEF(D_e90l, "xung xoay 90 do sang TRAI: thieu -> tang, du -> giam")
-PSTR_DEF(K_ep10, "ep10")     PSTR_DEF(D_ep10, "xung encoder khi di 10cm (day xe 1m, lay ENC chia 10)")
-PSTR_DEF(K_as, "as")         PSTR_DEF(D_as, "cm ne ngang ra khoi line")
-PSTR_DEF(K_ap, "ap")         PSTR_DEF(D_ap, "cm di doc them sau khi toi ngang vat. Quet duoi xe vao vat -> tang")
-PSTR_DEF(K_ax, "ax")         PSTR_DEF(D_ax, "cm tu mat line toi truc banh (cat line xong di them)")
 PSTR_DEF(K_ab, "ab")         PSTR_DEF(D_ab, "1 = tu can 2 banh bang encoder khi di thang, 0 = tat")
 PSTR_DEF(K_spd, "spd")       PSTR_DEF(D_spd, "xung encoder/100ms moi banh khi di toc do base (dieu toc), 0 = tat")
 PSTR_DEF(K_fire, "fire")     PSTR_DEF(D_fire, "nguong cam bien lua A0: A0 < nguong -> bao lua qua Bluetooth (1 = tat)")
@@ -1042,13 +853,6 @@ static const Param PARAMS[] = {
   {K_rq, D_rq, &Tune::spinR, 10, 150},
   {K_lt, D_lt, &Tune::leftTurn, 10, 150},
   {K_rt, D_rt, &Tune::rightTurn, 10, 150},
-  {K_av, D_av, &Tune::av, 0, 1},
-  {K_e90, D_e90, &Tune::e90, 1, 500},
-  {K_e90l, D_e90l, &Tune::e90L, 1, 500},
-  {K_ep10, D_ep10, &Tune::ep10, 1, 500},
-  {K_as, D_as, &Tune::avSide, 5, 100},
-  {K_ap, D_ap, &Tune::avPass, 5, 150},
-  {K_ax, D_ax, &Tune::avAxle, 0, 30},
   {K_ab, D_ab, &Tune::ab, 0, 1},
   {K_bal, D_bal, &Tune::bal, -40, 40},
   {K_spd, D_spd, &Tune::spd, 0, 60},
@@ -1064,12 +868,8 @@ void tuneDefaults() {
   T.spinL = DEF_SPIN_L; T.spinR = DEF_SPIN_R;
   T.dist = DEF_DIST;
   T.pid = DEF_PID; T.kp = DEF_KP; T.kd = DEF_KD;
-  T.av = DEF_AV; T.e90 = DEF_E90; T.ep10 = DEF_EP10;
-  T.avSide = DEF_AV_SIDE; T.avPass = DEF_AV_PASS; T.avAxle = DEF_AV_AXLE;
-  T.e90L = DEF_E90L;
   T.ab = DEF_AB; T.bal = 0; T.balMagic = BAL_MAGIC; T.spd = DEF_SPD; T.flame = DEF_FLAME;
   T.btBaud = DEF_BT_BAUD;
-  T.avMagic = AV_MAGIC;
 }
 
 void tuneLoad() {
@@ -1083,24 +883,12 @@ void tuneLoad() {
   if (T.spinR < 10 || T.spinR > 150) T.spinR = DEF_SPIN_R;
   if (T.leftTurn < 10 || T.leftTurn > 150) T.leftTurn = DEF_LEFT_TURN;      // EEPROM cu chua co 2 so nay
   if (T.rightTurn < 10 || T.rightTurn > 150) T.rightTurn = DEF_RIGHT_TURN;
-  if (T.avMagic != AV_MAGIC) {             // EEPROM cu chua co cac so ne vat (o trong = 0) -> mac dinh
-    T.av = DEF_AV; T.e90 = DEF_E90; T.ep10 = DEF_EP10;
-    T.avSide = DEF_AV_SIDE; T.avPass = DEF_AV_PASS; T.avAxle = DEF_AV_AXLE;
-    T.avMagic = AV_MAGIC;
-  }
-  if (T.av < 0 || T.av > 1) T.av = DEF_AV;
-  if (T.e90 < 1 || T.e90 > 500) T.e90 = DEF_E90;
-  if (T.e90L < 1 || T.e90L > 500) T.e90L = DEF_E90L;                     // EEPROM cu chua co so nay
   if (T.balMagic != BAL_MAGIC) { T.ab = DEF_AB; T.bal = 0; T.balMagic = BAL_MAGIC; }   // EEPROM cu chua co
   if (T.btBaud < 0 || T.btBaud >= N_BT_BAUDS) T.btBaud = DEF_BT_BAUD;
   if (T.ab < 0 || T.ab > 1) T.ab = DEF_AB;
   if (T.spd < 0 || T.spd > 60) T.spd = DEF_SPD;
   if (T.flame < 1 || T.flame > 1023) T.flame = DEF_FLAME;   // EEPROM cu chua co
   if (T.bal < -BAL_MAX || T.bal > BAL_MAX) T.bal = 0;
-  if (T.ep10 < 1 || T.ep10 > 500) T.ep10 = DEF_EP10;
-  if (T.avSide < 5 || T.avSide > 100) T.avSide = DEF_AV_SIDE;
-  if (T.avPass < 5 || T.avPass > 150) T.avPass = DEF_AV_PASS;
-  if (T.avAxle < 0 || T.avAxle > 30) T.avAxle = DEF_AV_AXLE;
   if (T.magic != TUNE_MAGIC) {
     tuneDefaults();
     Serial.println(F("Thong so: MAC DINH (chua luu lan nao)"));
@@ -1143,7 +931,7 @@ static void printParam(byte i) {
 
 void tunePrint() {
   for (byte i = 0; i < N_PARAMS; i++) printParam(i);
-  Serial.println(F("Doi: ten=so (vd e90=14) | save = luu | a / al = thu ne PHAI / TRAI"));
+  Serial.println(F("Doi: ten=so (vd dist=15) | save = luu"));
 }
 
 bool tuneSet(const char *key, long val) {
@@ -1158,7 +946,7 @@ bool tuneSet(const char *key, long val) {
   return false;
 }
 
-static const char *const STATE_NAMES[] = {"STOP", "FOLLOW", "TURN", "SEARCH", "OBSTACLE", "AVOID"};
+static const char *const STATE_NAMES[] = {"STOP", "FOLLOW", "TURN", "SEARCH", "OBSTACLE"};
 
 void printStatus() {
   Serial.print(F("Line="));
@@ -1235,11 +1023,6 @@ static void updateBluetooth(unsigned long now) {
   static byte sent = 0, length = 0;
   static unsigned long lastReport = 0;
   if (sent == length && (telemetryPending || now - lastReport >= 1000)) {
-    if (state == ST_AVOID) {   // dang ne: gui buoc + so xung de xem tren dien thoai / web
-      snprintf_P(message, sizeof(message), PSTR("NE buoc=%u xung=%ld/%ld cho=%d m=%c%c%c%c%c lua=%d a0=%d vat=1 cb=%d\r\n"), avStep, avDl, avDr, avBlocked,
-                 curMask & 1 ? '1' : '0', curMask & 2 ? '1' : '0', curMask & 4 ? '1' : '0',
-                 curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', fireOn, flameRaw, flameEnabled);
-    } else
     snprintf_P(message, sizeof(message), PSTR("XE=%s bal=%d ok=%u lech=%d ly=%c m=%c%c%c%c%c V=%u/%u lua=%d a0=%d vat=%d cb=%d\r\n"),
                leftTestActive ? "THU" : state == ST_STOP ? "DUNG" : "CHAY", T.bal, balOkN, balPct, balWhy,
                curMask & 1 ? '1' : '0', curMask & 2 ? '1' : '0', curMask & 4 ? '1' : '0',
@@ -1368,17 +1151,8 @@ static void runLine(char *s) {
     return;
   }
   if (!strcmp(s, "ml") || !strcmp(s, "mlr")) { startLeftTest(n == 3); return; }
-  if (!strcmp(s, "a") || !strcmp(s, "al")) {   // thu ne vat ngay (khong can vat): a = PHAI, al = TRAI
-    if (fireOn) { Serial.println(F("!! DANG CO LUA -> khong chay. Het lua roi gui lai")); return; }
-    if (leftTestActive) stopNow();
-    leftTestActive = false;
-    startupPending = false;
-    startAvoid(n == 2 ? -1 : 1, 0);
-    telemetryPending = true;
-    return;
-  }
   if (!strncmp(s, "test", 4) && (s[4] == 0 || s[4] == ' ')) { runTest(s[4] ? s + 5 : s + 4); return; }
-  if (!strcmp(s, "ne") || !strcmp(s, "?")) { tunePrint(); return; }
+  if (!strcmp(s, "?")) { tunePrint(); return; }
   if (!strcmp(s, "save")) { tuneSave(); return; }
   if (!strcmp(s, "reset")) { tuneDefaults(); Serial.println(F("Da tra ve MAC DINH (go save de luu)")); tunePrint(); return; }
   if (n != 1) { Serial.print(F("Lenh la: ")); Serial.println(s); return; }

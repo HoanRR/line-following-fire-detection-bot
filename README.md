@@ -5,9 +5,9 @@ Xe dùng Arduino Uno: bám vạch, dừng khi gặp vật cản hoặc lửa, đ
 ## Tính năng
 
 - **Dò line:** rẽ, xoay tại chỗ khi gặp cua gắt, tự tìm lại khi mất line. Có thêm chế độ PID (`pid=1`).
-- **Vật cản:** siêu âm phát hiện vật trong 20 cm thì xe dừng, servo quay đo hai bên và chạy tiếp khi đường trống. Bật `av=1` để xe tự né vòng qua vật (đang né mà gặp vật khác phía trước thì xe dừng chờ).
+- **Vật cản:** siêu âm phát hiện vật trong 20 cm thì xe dừng, servo quay đo hai bên và chạy tiếp khi đường trống.
 - **Lửa:** cảm biến báo lửa thì xe dừng. Sau khi hết lửa phải gửi `g` để chạy lại.
-- **Encoder:** điều tốc hai bánh và đo quãng đường khi né vật.
+- **Encoder:** điều tốc hai bánh.
 - **Điều khiển từ web:** chạy, dừng, gửi lệnh, xem trạng thái; cảnh báo lửa và vật cản bằng giọng nói tiếng Việt.
 
 ## Phần cứng
@@ -69,7 +69,6 @@ Gửi qua Serial USB hoặc Bluetooth. Kết quả chi tiết chỉ in ra Serial
 | `test l`, `test r` | Kiểm tra bánh trái, bánh phải và encoder |
 | `test u`, `test line`, `test bt` | Kiểm tra siêu âm, dò line, Bluetooth |
 | `cl=0` / `cl=1` | Tắt / bật cảm biến lửa (bật nguồn lại là bật). Trang web có nút riêng |
-| `a` / `al` | Thử né vật bên phải / trái |
 | `u` / `l` | Đọc siêu âm / đọc số liệu thô của cảm biến line |
 | `q` | Bật, tắt in trạng thái |
 | `e` | Xoá bộ đếm encoder |
@@ -83,7 +82,6 @@ Gửi qua Serial USB hoặc Bluetooth. Kết quả chi tiết chỉ in ra Serial
 | `ls`, `rs` | 75, 100 | Hệ số bánh trái, phải (%) để xe đi thẳng |
 | `pid`, `kp`, `kd` | 0, 100, 60 | Bật PID và các hệ số |
 | `dist` | 20 | Khoảng cách dừng trước vật cản (cm) |
-| `av` | 0 | 1 = tự né vật cản |
 | `fire` | 350 | Ngưỡng lửa: giá trị A0 thấp hơn ngưỡng thì báo lửa |
 
 Nếu cảm biến lửa của bạn cho giá trị **tăng** khi có lửa thì phải sửa điều kiện trong hàm `flameUpdate`.
