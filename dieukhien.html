@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điều khiển xe dò line</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1d2330; --muted:#6b7280; --line:#e3e6eb;
+          --go:#1f9d55; --stop:#d64545; --blue:#2f6fde; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; display:grid; gap:14px; }
+  h1 { font-size: 20px; margin: 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { font: inherit; border:0; border-radius:10px; padding:10px 16px; cursor:pointer; background:#e8ebf0; color:var(--text); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .primary { background:var(--blue); color:#fff; }
+  .big { flex:1; min-width:140px; padding:22px 10px; font-size:22px; font-weight:600; color:#fff; }
+  .go { background:var(--go); } .stop { background:var(--stop); }
+  .dot { width:10px; height:10px; border-radius:50%; background:#b8bec8; display:inline-block; }
+  .dot.on { background:var(--go); }
+  .stats { display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; }
+  .stat { background:var(--bg); border-radius:10px; padding:10px 12px; }
+  .stat .k { font-size:12px; color:var(--muted); }
+  .stat .v { font-size:24px; font-weight:600; font-variant-numeric: tabular-nums; }
+  input { font: inherit; flex:1; min-width:160px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
+  #log { height:240px; overflow:auto; background:#11151c; color:#d6dbe3; border-radius:10px; padding:10px;
+         font: 13px/1.45 ui-monospace, Consolas, monospace; white-space:pre-wrap; }
+  .tx { color:#7fb3ff; } .sys { color:#f0c36b; }
+  .muted { color:var(--muted); font-size:13px; }
+  .chips button { padding:8px 12px; font-size:14px; }
+  #fireBanner { display:none; position:sticky; top:0; z-index:10; background:#d64545; color:#fff; border-radius:12px;
+                padding:16px; font-size:22px; font-weight:700; text-align:center; animation: blink .7s infinite; }
+  #fireBanner.on { display:block; }
+  #fireBanner.obs { background:#e08a1e; animation: blinkObs 1s infinite; }
+  @keyframes blinkObs { 50% { background:#b86a0c; } }
+  #fireBanner button { margin-top:8px; font-size:15px; }
+  @keyframes blink { 50% { background:#8e1f1f; } }
+  .stat.fire .v { color:var(--stop); }
+  .stat.obs .v { color:#c26a00; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Điều khiển xe dò line qua Bluetooth</h1>
+
+  <div id="fireBanner">
+    <span id="alertText">🔥 CÓ LỬA!</span> <span id="alertSub" style="font-size:15px; font-weight:400"></span>
+    <div><button id="btnMute">🔇 Tắt âm</button></div>
+  </div>
+
+  <div class="card row">
+    <span class="dot" id="dot"></span>
+    <span id="status">Chưa kết nối</span>
+    <span style="flex:1"></span>
+    <button class="primary" id="btnConnect">Kết nối</button>
+    <button id="btnDisconnect" disabled>Ngắt</button>
+  </div>
+
+  <div class="card row">
+    <button class="big go" id="btnGo" disabled>▶ CHẠY</button>
+    <button class="big stop" id="btnStop" disabled>■ DỪNG</button>
+  </div>
+
+  <div class="card stats">
+    <div class="stat"><div class="k">Trạng thái xe</div><div class="v" id="vState">—</div></div>
+    <div class="stat"><div class="k">Cân bánh (bal, %)</div><div class="v" id="vBal">—</div></div>
+    <div class="stat" id="statFire"><div class="k">Cảm biến lửa (A0)</div><div class="v" id="vFire">—</div></div>
+    <div class="stat" id="statObs"><div class="k">Vật cản phía trước</div><div class="v" id="vObs">—</div></div>
+    <div class="stat"><div class="k">Âm thanh cảnh báo</div><div class="v"><button id="btnTestSound">🔊 Thử loa</button></div></div>
+  </div>
+
+  <div class="card" style="display:grid; gap:10px">
+    <div class="row chips">
+      <button data-cmd="a" disabled>Thử né phải</button>
+      <button data-cmd="al" disabled>Thử né trái</button>
+      <button data-cmd="bal=0" disabled>Học lại bal</button>
+      <button data-cmd="save" disabled>Lưu (save)</button>
+    </div>
+    <form class="row" id="cmdForm">
+      <input id="cmd" placeholder="Gõ lệnh, vd: ls=90, base=150, kp=70" autocomplete="off" disabled>
+      <button class="primary" id="btnSend" disabled>Gửi</button>
+    </form>
+    <div class="muted">Lệnh giống Serial. Kết quả chi tiết (ne, in thông số…) chỉ hiện trên Serial USB; ở đây chỉ thấy dòng XE=… bal=… lua=… a0=… xe gửi mỗi giây. Khi cảm biến lửa (A0) báo lửa, trang hiện cảnh báo đỏ và đọc cảnh báo bằng giọng nói tiếng Việt trên máy tính (bấm “Thử loa” một lần để cho phép phát âm thanh).</div>
+  </div>
+
+  <div class="card" style="display:grid; gap:8px">
+    <div class="row"><b>Nhật ký</b><span style="flex:1"></span><button id="btnClear">Xoá</button></div>
+    <div id="log"></div>
+  </div>
+
+  <div class="muted">
+    Mở file này bằng <b>Google Chrome</b> (hoặc Edge) trên laptop, bật Bluetooth, bật xe rồi bấm <b>Kết nối</b> và chọn <b>HC-05</b>.
+    Nếu laptop đã ghép đôi HC-05 trong cài đặt Windows, hãy <b>Remove device</b> trước.
+  </div>
+</main>
+
+<script>
+// Cac kieu UART qua BLE hay gap tren module re (HM-10/CC2541 dung FFE0/FFE1)
+const SERVICES = [
+  0xffe0, 0xfff0, 0xffe5,
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e',   // Nordic UART
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',   // Microchip / ISSC
+  '0000fee7-0000-1000-8000-00805f9b34fb',
+];
+
+const $ = id => document.getElementById(id);
+let device = null, rxChar = null, txChar = null, rxBuf = '';
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+function log(text, cls) {
+  const el = $('log');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+  el.appendChild(line);
+  while (el.childNodes.length > 400) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+function setConnected(on) {
+  $('dot').classList.toggle('on', on);
+  $('status').textContent = on ? `Đã kết nối: ${device.name || 'thiết bị'}` : 'Chưa kết nối';
+  $('btnConnect').disabled = on;
+  $('btnDisconnect').disabled = !on;
+  document.querySelectorAll('#btnGo,#btnStop,#cmd,#btnSend,[data-cmd]').forEach(b => b.disabled = !on);
+  if (!on) { $('vState').textContent = '—'; }
+}
+
+function onLine(line) {
+  line = line.trim();
+  if (!line) return;
+  log(line);
+  const st = line.match(/XE=(\w+)/);
+  const bal = line.match(/bal=(-?\d+)/);
+  if (st) $('vState').textContent = { CHAY: 'Đang chạy', DUNG: 'Đứng yên', THU: 'Đang thử' }[st[1]] || st[1];
+  if (bal) $('vBal').textContent = bal[1];
+  const lua = line.match(/lua=(\d)/), a0 = line.match(/a0=(\d+)/), vat = line.match(/vat=(\d)/);
+  if (a0) { lastA0 = a0[1]; $('vFire').textContent = a0[1] + (lua && lua[1] === '1' ? ' 🔥' : ''); }
+  if (lua) fireState = lua[1] === '1';
+  if (vat) obsState = vat[1] === '1';
+  if (lua || vat) updateAlarm();
+}
+
+// ---- CANH BAO LUA + AM THANH TREN MAY TINH ----
+let audioCtx = null, alarmTimer = null, curAlert = null, muted = false;
+function unlockAudio() {                                   // trinh duyet chi cho phat am sau khi nguoi dung bam nut
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function beepOnce(freq, ms, type = 'square', vol = 0.25) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.value = vol;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + ms / 1000);
+}
+// Canh bao bang GIONG NOI tieng Viet (speechSynthesis, vi-VN). Neu may khong co giong Viet thi van doc bang giong mac dinh.
+const ALERT_TEXT = { fire: 'Cảnh báo! Có cháy! Có cháy!', obs: 'Chú ý! Có vật cản phía trước' };
+function pickViVoice() {
+  const vs = speechSynthesis.getVoices();
+  return vs.find(v => /^vi/i.test(v.lang)) || null;
+}
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'vi-VN'; u.rate = 1; u.pitch = 1; u.volume = 1;
+  const v = pickViVoice(); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
+function startAlarm(kind) {
+  stopAlarm();
+  if (muted) return;
+  const tick = () => speak(ALERT_TEXT[kind]);
+  tick(); alarmTimer = setInterval(tick, kind === 'fire' ? 3000 : 4000);
+}
+function stopAlarm() { clearInterval(alarmTimer); alarmTimer = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+let fireState = false, obsState = false, lastA0 = '—';
+function updateAlarm() {
+  $('statFire').classList.toggle('fire', fireState);
+  $('statObs').classList.toggle('obs', obsState);
+  $('vObs').textContent = obsState ? 'CÓ VẬT CẢN 🚧' : 'Thông thoáng';
+  const kind = fireState ? 'fire' : obsState ? 'obs' : null;       // lua uu tien hon vat can
+  if (kind === curAlert) { $('alertSub').textContent = fireState ? `(A0 = ${lastA0})` : ''; return; }
+  curAlert = kind;
+  const b = $('fireBanner');
+  b.classList.toggle('on', !!kind);
+  b.classList.toggle('obs', kind === 'obs');
+  const txt = kind === 'fire' ? '🔥 CÓ LỬA!' : '🚧 CÓ VẬT CẢN — xe đã dừng';
+  $('alertText').textContent = txt;
+  $('alertSub').textContent = kind === 'fire' ? `(A0 = ${lastA0})` : '';
+  document.title = kind ? txt + ' — Điều khiển xe' : 'Điều khiển xe dò line';
+  if (kind) { muted = false; $('btnMute').textContent = '🔇 Tắt âm'; log('!!! ' + txt + ' !!!', 'sys'); startAlarm(kind); }
+  else { stopAlarm(); log('Hết cảnh báo', 'sys'); }
+}
+
+let flushTimer = null;
+function onNotify(e) {
+  rxBuf += dec.decode(e.target.value);
+  let i;
+  while ((i = rxBuf.indexOf('\n')) >= 0) { onLine(rxBuf.slice(0, i)); rxBuf = rxBuf.slice(i + 1); }
+  clearTimeout(flushTimer);                                   // phan con lai khong co xuong dong -> hien sau 300ms
+  if (rxBuf) flushTimer = setTimeout(() => { onLine(rxBuf); rxBuf = ''; }, 300);
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    log('Trình duyệt không hỗ trợ Web Bluetooth. Hãy mở bằng Chrome/Edge trên laptop.', 'sys');
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    device.ongattserverdisconnected = onDisconnected;   // gan 1 lan, khong cong don
+    manualDisconnect = false;
+    await openLink();
+  } catch (err) {
+    if (err.name !== 'NotFoundError') log(`Lỗi: ${err.message}`, 'sys');   // NotFoundError = bấm Huỷ
+  }
+}
+
+// Mat ket noi ngoai y muon -> tu ket noi lai (khong can chon lai thiet bi)
+let manualDisconnect = false, retryTimer = null, retryCount = 0;
+function onDisconnected() {
+  rxChar = txChar = null;
+  setConnected(false);
+  if (manualDisconnect) { log('Đã ngắt', 'sys'); return; }
+  log('Mất kết nối — đang tự kết nối lại...', 'sys');
+  retryCount = 0;
+  scheduleRetry();
+}
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  if (manualDisconnect || retryCount >= 30) { if (!manualDisconnect) log('Không kết nối lại được. Bấm Kết nối.', 'sys'); return; }
+  retryCount++;
+  retryTimer = setTimeout(async () => {
+    try { await openLink(); log(`Đã kết nối lại (lần thử ${retryCount})`, 'sys'); }
+    catch { scheduleRetry(); }
+  }, 1500);
+}
+
+async function openLink() {
+  {
+    log(`Đang kết nối ${device.name || ''}...`, 'sys');
+    const server = await device.gatt.connect();
+
+    rxChar = txChar = null;
+    for (const uuid of SERVICES) {
+      let svc;
+      try { svc = await server.getPrimaryService(uuid); } catch { continue; }
+      for (const ch of await svc.getCharacteristics()) {
+        if (!rxChar && (ch.properties.notify || ch.properties.indicate)) rxChar = ch;
+        if (!txChar && (ch.properties.writeWithoutResponse || ch.properties.write)) txChar = ch;
+      }
+      if (rxChar && txChar) { log(`Dùng service ${svc.uuid}`, 'sys'); break; }
+    }
+    if (!rxChar || !txChar) {
+      log('Không tìm thấy kênh UART (FFE0/FFE1...) trên thiết bị này. Có chọn đúng HC-05 không?', 'sys');
+      manualDisconnect = true;
+      device.gatt.disconnect();
+      return;
+    }
+    rxChar.addEventListener('characteristicvaluechanged', onNotify);
+    await rxChar.startNotifications();
+    setConnected(true);
+    log('Kết nối xong. Bấm CHẠY để xe chạy.', 'sys');
+  }
+}
+
+async function send(cmd) {
+  if (!txChar) return;
+  const data = enc.encode(cmd + '\n');
+  try {
+    for (let i = 0; i < data.length; i += 20) {              // BLE gui toi da 20 byte moi goi
+      const part = data.slice(i, i + 20);
+      if (txChar.properties.writeWithoutResponse) await txChar.writeValueWithoutResponse(part);
+      else await txChar.writeValueWithResponse(part);
+    }
+    log(`> ${cmd}`, 'tx');
+  } catch (err) {
+    log(`Gửi lỗi: ${err.message}`, 'sys');
+  }
+}
+
+$('btnConnect').onclick = () => { unlockAudio(); connect(); };
+$('btnTestSound').onclick = () => {
+  unlockAudio();
+  speak(ALERT_TEXT.fire);
+  setTimeout(() => speak(ALERT_TEXT.obs), 3500);
+};
+$('btnMute').onclick = () => {
+  muted = !muted;
+  if (muted) stopAlarm(); else if (curAlert) startAlarm(curAlert);
+  $('btnMute').textContent = muted ? '🔊 Bật âm' : '🔇 Tắt âm';
+};
+$('btnDisconnect').onclick = () => {
+  manualDisconnect = true;
+  clearTimeout(retryTimer);
+  if (device && device.gatt.connected) device.gatt.disconnect();
+};
+$('btnGo').onclick = () => send('g');
+$('btnStop').onclick = () => send('x');
+$('btnClear').onclick = () => { $('log').innerHTML = ''; };
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => send(b.dataset.cmd));
+$('cmdForm').onsubmit = e => {
+  e.preventDefault();
+  const c = $('cmd').value.trim();
+  if (c) { send(c); $('cmd').value = ''; }
+};
+document.addEventListener('keydown', e => {                   // phim tat: Space = DUNG khan cap
+  if (!txChar || e.target === $('cmd')) return;
+  if (e.code === 'Space') { e.preventDefault(); send('x'); }
+});
+</script>
+</body>
+</html>
