@@ -66,7 +66,7 @@
   <div class="card stats">
     <div class="stat"><div class="k">Trạng thái xe</div><div class="v" id="vState">—</div></div>
     <div class="stat"><div class="k">Cân bánh (bal, %)</div><div class="v" id="vBal">—</div></div>
-    <div class="stat" id="statFire"><div class="k">Cảm biến lửa (A0)</div><div class="v" id="vFire">—</div></div>
+    <div class="stat" id="statFire"><div class="k">Cảm biến lửa (A0)</div><div class="v" id="vFire">—</div><button id="btnFlame" disabled>Tắt cảm biến lửa</button></div>
     <div class="stat" id="statObs"><div class="k">Vật cản phía trước</div><div class="v" id="vObs">—</div></div>
     <div class="stat"><div class="k">Âm thanh cảnh báo</div><div class="v"><button id="btnTestSound">🔊 Thử loa</button></div></div>
   </div>
@@ -124,7 +124,7 @@ function setConnected(on) {
   $('status').textContent = on ? `Đã kết nối: ${device.name || 'thiết bị'}` : 'Chưa kết nối';
   $('btnConnect').disabled = on;
   $('btnDisconnect').disabled = !on;
-  document.querySelectorAll('#btnGo,#btnStop,#cmd,#btnSend,[data-cmd]').forEach(b => b.disabled = !on);
+  document.querySelectorAll('#btnGo,#btnStop,#btnFlame,#cmd,#btnSend,[data-cmd]').forEach(b => b.disabled = !on);
   if (!on) { $('vState').textContent = '—'; }
 }
 
@@ -138,6 +138,12 @@ function onLine(line) {
   if (bal) $('vBal').textContent = bal[1];
   const lua = line.match(/lua=(\d)/), a0 = line.match(/a0=(\d+)/), vat = line.match(/vat=(\d)/);
   if (a0) { lastA0 = a0[1]; $('vFire').textContent = a0[1] + (lua && lua[1] === '1' ? ' 🔥' : ''); }
+  const cb = line.match(/cb=(\d)/);
+  if (cb) {                                              // xe bao cam bien lua dang bat hay tat
+    flameEnabled = cb[1] === '1';
+    $('btnFlame').textContent = flameEnabled ? 'Tắt cảm biến lửa' : 'Bật cảm biến lửa';
+  }
+  if (a0 && !flameEnabled) $('vFire').textContent = a0[1] + ' (đã tắt)';
   if (lua) fireState = lua[1] === '1';
   if (vat) obsState = vat[1] === '1';
   if (lua || vat) updateAlarm();
@@ -180,6 +186,7 @@ function startAlarm(kind) {
 }
 function stopAlarm() { clearInterval(alarmTimer); alarmTimer = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 let fireState = false, obsState = false, lastA0 = '—';
+let flameEnabled = true;
 function updateAlarm() {
   $('statFire').classList.toggle('fire', fireState);
   $('statObs').classList.toggle('obs', obsState);
@@ -303,6 +310,7 @@ $('btnDisconnect').onclick = () => {
 };
 $('btnGo').onclick = () => send('g');
 $('btnStop').onclick = () => send('x');
+$('btnFlame').onclick = () => send(flameEnabled ? 'cl=0' : 'cl=1');   // nhan nut doi khi xe xac nhan (cb=)
 $('btnClear').onclick = () => { $('log').innerHTML = ''; };
 document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => send(b.dataset.cmd));
 $('cmdForm').onsubmit = e => {

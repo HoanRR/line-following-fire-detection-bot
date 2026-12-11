@@ -293,6 +293,7 @@ static bool telemetryPending = true;       // gui Bluetooth ngay
 static int flameRaw = 1023;                // gia tri A0 gan nhat
 static bool fireOn = false;                // dang bao lua
 static byte fireCnt = 0;
+static bool flameEnabled = true;             // lenh cl=0 tat, cl=1 bat. Khong luu EEPROM: bat nguon lai la BAT
 
 // Moi 100ms: tinh toc do (xung / 100ms) cua moi banh
 void encUpdate(unsigned long now) {
@@ -1186,6 +1187,7 @@ static void flameUpdate(unsigned long now) {
   if (now - last < 50) return;
   last = now;
   flameRaw = analogRead(FLAME_PIN);
+  if (!flameEnabled) return;               // da tat: van doc A0 de xem, khong bao lua
   bool was = fireOn;
   if (flameRaw < T.flame) { if (fireCnt < 3) fireCnt++; if (fireCnt >= 3) fireOn = true; }
   else if (flameRaw > T.flame + FLAME_HYST) { fireCnt = 0; fireOn = false; }
@@ -1205,14 +1207,14 @@ static void updateBluetooth(unsigned long now) {
   static unsigned long lastReport = 0;
   if (sent == length && (telemetryPending || now - lastReport >= 1000)) {
     if (state == ST_AVOID) {   // dang ne: gui buoc + so xung de xem tren dien thoai / web
-      snprintf_P(message, sizeof(message), PSTR("NE buoc=%u xung=%ld/%ld m=%c%c%c%c%c lua=%d a0=%d vat=1\r\n"), avStep, avDl, avDr,
+      snprintf_P(message, sizeof(message), PSTR("NE buoc=%u xung=%ld/%ld m=%c%c%c%c%c lua=%d a0=%d vat=1 cb=%d\r\n"), avStep, avDl, avDr,
                  curMask & 1 ? '1' : '0', curMask & 2 ? '1' : '0', curMask & 4 ? '1' : '0',
-                 curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', fireOn, flameRaw);
+                 curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', fireOn, flameRaw, flameEnabled);
     } else
-    snprintf_P(message, sizeof(message), PSTR("XE=%s bal=%d ok=%u lech=%d ly=%c m=%c%c%c%c%c V=%u/%u lua=%d a0=%d vat=%d\r\n"),
+    snprintf_P(message, sizeof(message), PSTR("XE=%s bal=%d ok=%u lech=%d ly=%c m=%c%c%c%c%c V=%u/%u lua=%d a0=%d vat=%d cb=%d\r\n"),
                leftTestActive ? "THU" : state == ST_STOP ? "DUNG" : "CHAY", T.bal, balOkN, balPct, balWhy,
                curMask & 1 ? '1' : '0', curMask & 2 ? '1' : '0', curMask & 4 ? '1' : '0',
-               curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', encSpdL, encSpdR, fireOn, flameRaw, state == ST_OBSTACLE);
+               curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', encSpdL, encSpdR, fireOn, flameRaw, state == ST_OBSTACLE, flameEnabled);
     length = strlen(message);
     sent = 0;
     lastReport = now;
@@ -1324,6 +1326,13 @@ static void runLine(char *s) {
         return;
       }
       Serial.println(F("Nhap bt=9600 / 19200 / 38400 / 57600 / 115200"));
+      return;
+    }
+    if (!strcmp(s, "cl")) {                       // cl=0 tat cam bien lua, cl=1 bat
+      flameEnabled = atol(eq + 1) != 0;
+      fireCnt = 0; fireOn = false;
+      telemetryPending = true;
+      Serial.println(flameEnabled ? F("Cam bien lua: BAT") : F("Cam bien lua: TAT (xe khong dung khi co lua)"));
       return;
     }
     if (!tuneSet(s, atol(eq + 1))) { Serial.print(F("Khong co thong so: ")); Serial.println(s); }

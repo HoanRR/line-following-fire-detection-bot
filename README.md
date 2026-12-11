@@ -68,6 +68,7 @@ Gửi qua Serial USB hoặc Bluetooth. Kết quả chi tiết chỉ in ra Serial
 | `test` | Kiểm tra phần cứng (nên nhấc bánh xe khỏi mặt sàn) |
 | `test l`, `test r` | Kiểm tra bánh trái, bánh phải và encoder |
 | `test u`, `test line`, `test bt` | Kiểm tra siêu âm, dò line, Bluetooth |
+| `cl=0` / `cl=1` | Tắt / bật cảm biến lửa (bật nguồn lại là bật). Trang web có nút riêng |
 | `a` / `al` | Thử né vật bên phải / trái |
 | `u` / `l` | Đọc siêu âm / đọc số liệu thô của cảm biến line |
 | `q` | Bật, tắt in trạng thái |
