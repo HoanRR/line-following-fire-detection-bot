@@ -5,7 +5,7 @@ Xe dùng Arduino Uno: bám vạch, dừng khi gặp vật cản hoặc lửa, đ
 ## Tính năng
 
 - **Dò line:** rẽ, xoay tại chỗ khi gặp cua gắt, tự tìm lại khi mất line. Có thêm chế độ PID (`pid=1`).
-- **Vật cản:** siêu âm phát hiện vật trong 20 cm thì xe dừng, servo quay đo hai bên và chạy tiếp khi đường trống. Bật `av=1` để xe tự né vòng qua vật.
+- **Vật cản:** siêu âm phát hiện vật trong 20 cm thì xe dừng, servo quay đo hai bên và chạy tiếp khi đường trống. Bật `av=1` để xe tự né vòng qua vật (đang né mà gặp vật khác phía trước thì xe dừng chờ).
 - **Lửa:** cảm biến báo lửa thì xe dừng. Sau khi hết lửa phải gửi `g` để chạy lại.
 - **Encoder:** điều tốc hai bánh và đo quãng đường khi né vật.
 - **Điều khiển từ web:** chạy, dừng, gửi lệnh, xem trạng thái; cảnh báo lửa và vật cản bằng giọng nói tiếng Việt.

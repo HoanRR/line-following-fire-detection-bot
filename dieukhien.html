@@ -134,6 +134,8 @@ function onLine(line) {
   log(line);
   const st = line.match(/XE=(\w+)/);
   const bal = line.match(/bal=(-?\d+)/);
+  const ne = line.match(/^NE .*cho=(\d)/);    // xe dang ne vat; cho=1: dung cho vi co vat khac phia truoc
+  if (ne) $('vState').textContent = ne[1] === '1' ? 'Đang chờ' : 'Đang né vật';
   if (st) $('vState').textContent = { CHAY: 'Đang chạy', DUNG: 'Đứng yên', THU: 'Đang thử' }[st[1]] || st[1];
   if (bal) $('vBal').textContent = bal[1];
   const lua = line.match(/lua=(\d)/), a0 = line.match(/a0=(\d+)/), vat = line.match(/vat=(\d)/);
@@ -145,7 +147,7 @@ function onLine(line) {
   }
   if (a0 && !flameEnabled) $('vFire').textContent = a0[1] + ' (đã tắt)';
   if (lua) fireState = lua[1] === '1';
-  if (vat) obsState = vat[1] === '1';
+  if (vat) { obsState = vat[1] === '1'; dodging = !!ne && ne[1] === '0'; }
   if (lua || vat) updateAlarm();
 }
 
@@ -164,7 +166,7 @@ function beepOnce(freq, ms, type = 'square', vol = 0.25) {
   o.start(); o.stop(audioCtx.currentTime + ms / 1000);
 }
 // Canh bao bang GIONG NOI tieng Viet (speechSynthesis, vi-VN). Neu may khong co giong Viet thi van doc bang giong mac dinh.
-const ALERT_TEXT = { fire: 'Cảnh báo! Có cháy! Có cháy!', obs: 'Chú ý! Có vật cản phía trước' };
+const ALERT_TEXT = { fire: 'Cảnh báo! Có cháy! Có cháy!', obs: 'Chú ý! Có vật cản phía trước', dodge: 'Chú ý! Xe đang né vật cản' };
 function pickViVoice() {
   const vs = speechSynthesis.getVoices();
   return vs.find(v => /^vi/i.test(v.lang)) || null;
@@ -185,23 +187,27 @@ function startAlarm(kind) {
   tick(); alarmTimer = setInterval(tick, kind === 'fire' ? 3000 : 4000);
 }
 function stopAlarm() { clearInterval(alarmTimer); alarmTimer = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-let fireState = false, obsState = false, lastA0 = '—';
+let fireState = false, obsState = false, dodging = false, lastA0 = '—';
 let flameEnabled = true;
 function updateAlarm() {
   $('statFire').classList.toggle('fire', fireState);
   $('statObs').classList.toggle('obs', obsState);
   $('vObs').textContent = obsState ? 'CÓ VẬT CẢN 🚧' : 'Thông thoáng';
-  const kind = fireState ? 'fire' : obsState ? 'obs' : null;       // lua uu tien hon vat can
+  const kind = fireState ? 'fire' : !obsState ? null : dodging ? 'dodge' : 'obs';   // lua uu tien hon vat can
   if (kind === curAlert) { $('alertSub').textContent = fireState ? `(A0 = ${lastA0})` : ''; return; }
+  const sameObstacle = !!kind && !!curAlert && kind !== 'fire' && curAlert !== 'fire';   // dung <-> dang ne
   curAlert = kind;
   const b = $('fireBanner');
   b.classList.toggle('on', !!kind);
-  b.classList.toggle('obs', kind === 'obs');
-  const txt = kind === 'fire' ? '🔥 CÓ LỬA!' : '🚧 CÓ VẬT CẢN — xe đã dừng';
+  b.classList.toggle('obs', kind === 'obs' || kind === 'dodge');
+  const txt = kind === 'fire' ? '🔥 CÓ LỬA!' : kind === 'dodge' ? '🚧 CÓ VẬT CẢN — xe đang né' : '🚧 CÓ VẬT CẢN — xe đã dừng';
   $('alertText').textContent = txt;
   $('alertSub').textContent = kind === 'fire' ? `(A0 = ${lastA0})` : '';
   document.title = kind ? txt + ' — Điều khiển xe' : 'Điều khiển xe dò line';
-  if (kind) { muted = false; $('btnMute').textContent = '🔇 Tắt âm'; log('!!! ' + txt + ' !!!', 'sys'); startAlarm(kind); }
+  if (kind) {
+    if (!sameObstacle) { muted = false; $('btnMute').textContent = '🔇 Tắt âm'; }   // da tat am thi van tat khi xe bat dau ne
+    log('!!! ' + txt + ' !!!', 'sys'); startAlarm(kind);
+  }
   else { stopAlarm(); log('Hết cảnh báo', 'sys'); }
 }
 

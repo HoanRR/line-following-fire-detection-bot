@@ -556,7 +556,7 @@ void detectPolarity() {
 // =====================================================================
 //  Bam line ma sieu am thay vat trong T.dist cm (2 lan do lien tiep) -> DUNG LAI,
 //  servo quay tu tu TRAI -> PHAI -> ve GIUA (90 do), do lai phia truoc:
-//    con vat -> quay servo tiep | het vat -> tha servo va bam line tiep.  (Chua di vong qua vat)
+//    con vat -> av=1: ne vong qua vat (muc 7b), av=0: quay servo tiep | het vat -> tha servo va bam line tiep.
 //  Thu vien Servo chiem Timer1 -> chan D10 (ENA) mat PWM. Vi vay chi gan servo khi XE DUNG,
 //  tha servo xong thi TAT ngat Servo va tra Timer1 ve mac dinh -> ENA chay PWM lai binh thuong.
 static Servo servo;
@@ -820,13 +820,14 @@ void searchStep(bool seen, unsigned long now) {
 //   0. xoay 90 do ra phia side         (T.e90 xung neu xoay PHAI, T.e90L neu xoay TRAI)
 //   1. di thang T.avSide cm            (ra khoi line)
 //   2. xoay 90 do nguoc lai            (song song line)
-//   3. di thang T.avPass cm            (qua vat)
+//   3. di thang avFront + T.avPass cm  (qua vat: khoang cach toi vat + phan sau khi toi ngang vat)
 //   4. xoay 90 do nguoc lai            (huong ve line)
 //   5. di thang toi khi mat line thay line (toi da T.avSide + 20 cm)
 //   6. di them T.avAxle cm             (truc banh nam tren line)
 //   -> xoay ve phia side (startTurn) cho toi khi line vao giua -> bam line tiep
 //  Moi doan: phanh, nghi AV_SETTLE_MS, ghi lai so encoder, roi chay toi khi du so xung.
 //  Di thang: so sanh xung 2 banh, banh nao nhanh hon thi bot luc -> xe di thang.
+//  Di thang ma sieu am thay vat khac phia truoc -> dung cho, het vat thi di tiep doan dang do.
 
 static int avSide = 1;
 static int avFront = 0;                  // cm: khoang cach toi vat luc bat dau ne
@@ -836,6 +837,8 @@ static unsigned long avMoveAt = 0;       // luc bat dau chay doan hien tai
 static bool avMoving = false;
 static unsigned long avAt = 0, avL0 = 0, avR0 = 0;
 static const byte AV_STEPS = 7;
+static bool avBlocked = false;           // dang dung cho vi co vat phia truoc trong luc ne
+static byte avHits = 0;                  // so lan do lien tiep nguoc voi avBlocked
 
 static unsigned long cmToPulses(int cm) { return ((unsigned long)cm * T.ep10 + 5) / 10; }
 
@@ -845,6 +848,8 @@ void startAvoid(int side, int frontCm) {
   avSide = side;
   avStep = 0;
   avMoving = false;
+  avBlocked = false;
+  avHits = 0;
   avAt = millis();
   brakeFor(BRAKE_MS);
   setState(ST_AVOID);
@@ -856,6 +861,7 @@ void startAvoid(int side, int frontCm) {
 static void avoidNext(unsigned long now) {
   avStep++;
   avMoving = false;
+  avHits = 0;
   avAt = now;
   brakeFor(AV_BRAKE_MS);
   telemetryPending = true;               // gui ngay buoc moi + so xung cua doan vua xong qua Bluetooth
@@ -868,6 +874,21 @@ static void avoidNext(unsigned long now) {
     setMove(avSide > 0 ? MV_RIGHT : MV_LEFT);
     startTurn(avSide);                  // xoay ve huong cu toi khi line vao giua
   }
+}
+
+// Chi goi o doan di thang: servo da tha o giua nen cam bien dang nhin thang truoc mat.
+// 2 lan do lien tiep thay vat trong T.dist cm -> dung cho; 2 lan lien tiep thay trong -> di tiep.
+static bool avoidBlocked(unsigned long now) {
+  if (now - lastPingAt < US_PERIOD_MS) return avBlocked;
+  distCm = pingDistanceCm((T.dist + 1) * 58UL + 4000UL);
+  if ((distCm <= T.dist) == avBlocked) avHits = 0;
+  else if (++avHits >= 2) {
+    avHits = 0;
+    avBlocked = !avBlocked;
+    telemetryPending = true;
+    Serial.println(avBlocked ? F(">> NE: CO VAT PHIA TRUOC -> DUNG CHO") : F(">> NE: HET VAT -> DI TIEP"));
+  }
+  return avBlocked;
 }
 
 void avoidStep(bool seen, unsigned long now) {
@@ -891,6 +912,14 @@ void avoidStep(bool seen, unsigned long now) {
   avDl = dl; avDr = dr;
 
   static unsigned long lastSum = 0, movedAt = 0;   // encoder dung yen qua lau -> bao loi, dung xe
+  bool straight = avStep == 1 || avStep == 3 || avStep == 5 || avStep == 6;
+  if (straight && avoidBlocked(now)) {   // phanh cho; so xung da di van giu nguyen, dung cho khong tinh la ket banh
+    setTarget(0, 0);
+    brakeFor(AV_BRAKE_MS);
+    lastSum = l + r;
+    movedAt = now;
+    return;
+  }
   if (l + r != lastSum || now - avMoveAt <= 20) { lastSum = l + r; movedAt = now; }
   else if (now - movedAt > 1500) {
     Serial.print(F("!! NE: ENCODER KHONG DOI 1.5s o buoc ")); Serial.print(avStep);
@@ -907,7 +936,7 @@ void avoidStep(bool seen, unsigned long now) {
     case 1:                    need = cmToPulses(T.avSide); break;
 
     case 2: spinDir = -avSide; break;
-    case 3:                    need = cmToPulses(T.avPass); break;   // di song song dung T.avPass cm
+    case 3:                    need = cmToPulses(avFront + T.avPass); break;   // toi ngang vat + di them qua vat
     case 4: spinDir = -avSide; break;
     case 5:
       if (seen) { avoidNext(now); return; }                  // cat qua line
@@ -1207,7 +1236,7 @@ static void updateBluetooth(unsigned long now) {
   static unsigned long lastReport = 0;
   if (sent == length && (telemetryPending || now - lastReport >= 1000)) {
     if (state == ST_AVOID) {   // dang ne: gui buoc + so xung de xem tren dien thoai / web
-      snprintf_P(message, sizeof(message), PSTR("NE buoc=%u xung=%ld/%ld m=%c%c%c%c%c lua=%d a0=%d vat=1 cb=%d\r\n"), avStep, avDl, avDr,
+      snprintf_P(message, sizeof(message), PSTR("NE buoc=%u xung=%ld/%ld cho=%d m=%c%c%c%c%c lua=%d a0=%d vat=1 cb=%d\r\n"), avStep, avDl, avDr, avBlocked,
                  curMask & 1 ? '1' : '0', curMask & 2 ? '1' : '0', curMask & 4 ? '1' : '0',
                  curMask & 8 ? '1' : '0', curMask & 16 ? '1' : '0', fireOn, flameRaw, flameEnabled);
     } else
@@ -1340,6 +1369,7 @@ static void runLine(char *s) {
   }
   if (!strcmp(s, "ml") || !strcmp(s, "mlr")) { startLeftTest(n == 3); return; }
   if (!strcmp(s, "a") || !strcmp(s, "al")) {   // thu ne vat ngay (khong can vat): a = PHAI, al = TRAI
+    if (fireOn) { Serial.println(F("!! DANG CO LUA -> khong chay. Het lua roi gui lai")); return; }
     if (leftTestActive) stopNow();
     leftTestActive = false;
     startupPending = false;
